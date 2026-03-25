@@ -1,0 +1,169 @@
+// Pin assignments
+const int sensorLeftPin = 2;   // Flying-Fish sensor 1 -> turn motor left
+const int runButtonPin = 3;    // Start/Stop button
+const int dirButtonPin = 4;    // Manual direction override button
+const int sensorRightPin = 5;  // Flying-Fish sensor 2 -> turn motor right
+const int potPin = A0;         // Potentiometer
+
+const int in1Pin = 8;          // L298N IN1
+const int in2Pin = 9;          // L298N IN2
+const int enaPin = 10;         // L298N ENA
+
+// Motor state
+bool motorRunning = false;     
+bool motorDirection = true;    // true = left, false = right
+
+// Previous states for edge detection
+bool lastRunButtonState = HIGH;
+bool lastDirButtonState = HIGH;
+bool lastSensorLeftState = HIGH;
+bool lastSensorRightState = HIGH;
+
+// Debounce timing
+unsigned long lastRunDebounceTime = 0;
+unsigned long lastDirDebounceTime = 0;
+unsigned long lastSensorLeftDebounceTime = 0;
+unsigned long lastSensorRightDebounceTime = 0;
+const unsigned long debounceDelay = 50;
+
+// Minimum motor speed to prevent stalling
+const int minMotorSpeed = 80;
+
+void setup() {
+  pinMode(sensorLeftPin, INPUT);
+  pinMode(sensorRightPin, INPUT);
+  pinMode(runButtonPin, INPUT_PULLUP);
+  pinMode(dirButtonPin, INPUT_PULLUP);
+  pinMode(potPin, INPUT);
+
+  pinMode(in1Pin, OUTPUT);
+  pinMode(in2Pin, OUTPUT);
+  pinMode(enaPin, OUTPUT);
+
+  motorRunning = false;
+  stopMotor();
+}
+
+void loop() {
+  handleRunButton();
+  handleDirectionButton();
+  handleSensors();
+
+  if (motorRunning) {
+    int potValue = analogRead(potPin);
+    int motorSpeed = map(potValue, 0, 1023, minMotorSpeed, 255);
+    runMotor(motorDirection, motorSpeed);
+  } else {
+    stopMotor();
+  }
+}
+
+void handleRunButton() {
+  bool reading = digitalRead(runButtonPin);
+
+  if (reading != lastRunButtonState) {
+    lastRunDebounceTime = millis();
+  }
+
+  if ((millis() - lastRunDebounceTime) > debounceDelay) {
+    static bool buttonHandled = false;
+
+    if (reading == LOW && !buttonHandled) {
+      motorRunning = !motorRunning;
+      buttonHandled = true;
+    }
+
+    if (reading == HIGH) {
+      buttonHandled = false;
+    }
+  }
+
+  lastRunButtonState = reading;
+}
+
+void handleDirectionButton() {
+  bool reading = digitalRead(dirButtonPin);
+
+  if (reading != lastDirButtonState) {
+    lastDirDebounceTime = millis();
+  }
+
+  if ((millis() - lastDirDebounceTime) > debounceDelay) {
+    static bool buttonHandled = false;
+
+    if (reading == LOW && !buttonHandled) {
+      motorDirection = !motorDirection;
+      buttonHandled = true;
+    }
+
+    if (reading == HIGH) {
+      buttonHandled = false;
+    }
+  }
+
+  lastDirButtonState = reading;
+}
+
+void handleSensors() {
+  bool leftReading = digitalRead(sensorLeftPin);
+  bool rightReading = digitalRead(sensorRightPin);
+
+  if (leftReading != lastSensorLeftState) {
+    lastSensorLeftDebounceTime = millis();
+  }
+
+  if (rightReading != lastSensorRightState) {
+    lastSensorRightDebounceTime = millis();
+  }
+
+  if ((millis() - lastSensorLeftDebounceTime) > debounceDelay) {
+    static bool leftSensorHandled = false;
+
+    // Assumes Flying-Fish goes LOW when triggered
+    if (motorRunning && leftReading == LOW && !leftSensorHandled) {
+      motorDirection = true;   // Turn left
+      leftSensorHandled = true;
+    }
+
+    if (leftReading == HIGH) {
+      leftSensorHandled = false;
+    }
+  }
+
+  if ((millis() - lastSensorRightDebounceTime) > debounceDelay) {
+    static bool rightSensorHandled = false;
+
+    // Assumes Flying-Fish goes LOW when triggered
+    if (motorRunning && rightReading == LOW && !rightSensorHandled) {
+      motorDirection = false;  // Turn right
+      rightSensorHandled = true;
+    }
+
+    if (rightReading == HIGH) {
+      rightSensorHandled = false;
+    }
+  }
+
+  lastSensorLeftState = leftReading;
+  lastSensorRightState = rightReading;
+}
+
+void runMotor(bool direction, int speedValue) {
+  if (direction) {
+    // Left
+    digitalWrite(in1Pin, HIGH);
+    digitalWrite(in2Pin, LOW);
+  } else {
+    // Right
+    digitalWrite(in1Pin, LOW);
+    digitalWrite(in2Pin, HIGH);
+  }
+
+  analogWrite(enaPin, speedValue);
+}
+
+void stopMotor() {
+  digitalWrite(in1Pin, LOW);
+  digitalWrite(in2Pin, LOW);
+  analogWrite(enaPin, 0);
+}
